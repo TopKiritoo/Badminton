@@ -48,8 +48,18 @@ jobs:
 
       - name: Configure Landscape Orientation & Permissions
         run: |
-          MANIFEST="android/app/src/main/AndroidManifest.xml"
-          sed -i 's/android:name=".MainActivity"/android:name=".MainActivity" android:screenOrientation="sensorLandscape" android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode"/g' "$MANIFEST"
+          python3 -c '
+          import xml.etree.ElementTree as ET
+          manifest = "android/app/src/main/AndroidManifest.xml"
+          ET.register_namespace("android", "http://schemas.android.com/apk/res/android")
+          tree = ET.parse(manifest)
+          root = tree.getroot()
+          ns = "{http://schemas.android.com/apk/res/android}"
+          for act in root.findall(".//activity"):
+              if act.get(ns + "name") == ".MainActivity":
+                  act.set(ns + "screenOrientation", "sensorLandscape")
+          tree.write(manifest, encoding="utf-8", xml_declaration=True)
+          '
 
       - name: Sync Web Assets & Build Debug APK
         run: |
