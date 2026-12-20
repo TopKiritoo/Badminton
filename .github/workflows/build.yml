@@ -1,75 +1,82 @@
-name: Build Park Badminton APK
+name: Build Goodminton APK
 
 on:
   push:
-    branches: [ main, master ]
+    branches: [main, master]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
-  build-apk:
+  build:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
 
     steps:
-      - name: Checkout repository
+      - name: Check out repository
         uses: actions/checkout@v4
-
-      - name: Unzip game archive
-        run: |
-          mkdir -p www
-          if [ -f "park-badminton.zip" ]; then
-            unzip -o park-badminton.zip -d www
-          elif [ -f "index.html" ]; then
-            cp index.html www/index.html
-          fi
-          ls -la www
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: 20
 
       - name: Set up Java 17
         uses: actions/setup-java@v4
         with:
-          distribution: 'temurin'
-          java-version: '17'
+          distribution: temurin
+          java-version: 17
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-        with:
-          packages: 'platform-tools platforms;android-34 build-tools;34.0.0'
-
-      - name: Initialize Capacitor Android Project
+      - name: Unzip the project
         run: |
-          npm init -y
-          npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
-          npx cap init "Park Badminton" "com.topkiritoo.parkbadminton" --web-dir=www
+          test -f goodminton.zip || { echo "goodminton.zip must be in the repository root"; exit 1; }
+          rm -rf app
+          mkdir app
+          unzip -q goodminton.zip -d app
+          test -f app/package.json || { echo "package.json not found at the top level of the zip"; exit 1; }
+          test -f app/www/index.html || { echo "www/index.html not found in the zip"; exit 1; }
+          test -f app/android-overrides/MainActivity.java || { echo "MainActivity.java not found in the zip"; exit 1; }
+          ls -R app | head -50
+
+      - name: Install dependencies
+        working-directory: app
+        run: npm install --no-audit --no-fund
+
+      - name: Bundle three.js and PeerJS into the app
+        working-directory: app
+        run: |
+          cp node_modules/three/build/three.min.js www/three.min.js
+          cp node_modules/peerjs/dist/peerjs.min.js www/peerjs.min.js
+          sed -i 's#https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js#three.min.js#' www/index.html
+          sed -i 's#https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js#peerjs.min.js#' www/index.html
+          grep -q 'src="three.min.js"' www/index.html
+          grep -q 'src="peerjs.min.js"' www/index.html
+
+      - name: Create the Android project
+        working-directory: app
+        run: |
           npx cap add android
-
-      - name: Configure Landscape Orientation & Permissions
-        run: |
-          python3 -c '
-          import xml.etree.ElementTree as ET
-          manifest = "android/app/src/main/AndroidManifest.xml"
-          ET.register_namespace("android", "http://schemas.android.com/apk/res/android")
-          tree = ET.parse(manifest)
-          root = tree.getroot()
-          ns = "{http://schemas.android.com/apk/res/android}"
-          for act in root.findall(".//activity"):
-              if act.get(ns + "name") == ".MainActivity":
-                  act.set(ns + "screenOrientation", "sensorLandscape")
-          tree.write(manifest, encoding="utf-8", xml_declaration=True)
-          '
-
-      - name: Sync Web Assets & Build Debug APK
-        run: |
+          dir=android/app/src/main/java/com/goodminton/app
+          test -d "$dir" || { echo "Expected $dir to exist"; exit 1; }
+          cp android-overrides/MainActivity.java "$dir/MainActivity.java"
           npx cap sync android
-          cd android
-          chmod +x gradlew
-          ./gradlew assembleDebug
 
-      - name: Upload APK Artifact
+      - name: Accept Android SDK licenses
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+
+      - name: Build the APK
+        working-directory: app/android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon --stacktrace
+
+      - name: Rename the APK
+        run: cp app/android/app/build/outputs/apk/debug/app-debug.apk Goodminton.apk
+
+      - name: Upload the APK
         uses: actions/upload-artifact@v4
         with:
-          name: Park-Badminton-APK
-          path: android/app/build/outputs/apk/debug/app-debug.apk 
+          name: Goodminton-apk
+          path: Goodminton.apk
+          if-no-files-found: error 
