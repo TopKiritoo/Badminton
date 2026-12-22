@@ -48,6 +48,47 @@ jobs:
             convert www/icon-1024.png -resize ${inner}x${inner} -background white -gravity center -extent ${fg}x${fg} $dir/ic_launcher_foreground.png
           done
 
+      - name: Fill the notch (full screen)
+        working-directory: app
+        run: |
+          cat > android/app/src/main/java/com/goodminton/game/MainActivity.java <<'JAVA'
+          package com.goodminton.game;
+
+          import android.os.Build;
+          import android.os.Bundle;
+          import android.view.WindowManager;
+          import androidx.core.view.WindowCompat;
+          import androidx.core.view.WindowInsetsCompat;
+          import androidx.core.view.WindowInsetsControllerCompat;
+          import com.getcapacitor.BridgeActivity;
+
+          public class MainActivity extends BridgeActivity {
+            @Override
+            protected void onCreate(Bundle state) {
+              super.onCreate(state);
+              if (Build.VERSION.SDK_INT >= 28) {
+                WindowManager.LayoutParams lp = getWindow().getAttributes();
+                lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+                getWindow().setAttributes(lp);
+              }
+              goFullScreen();
+            }
+
+            @Override
+            public void onWindowFocusChanged(boolean focused) {
+              super.onWindowFocusChanged(focused);
+              if (focused) goFullScreen();
+            }
+
+            private void goFullScreen() {
+              WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
+              WindowInsetsControllerCompat c = WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
+              c.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+              c.hide(WindowInsetsCompat.Type.systemBars());
+            }
+          }
+          JAVA
+
       - name: Build APK
         working-directory: app/android
         run: ./gradlew assembleDebug
