@@ -1,82 +1,58 @@
-name: Build Goodminton APK
+name: Build APK
 
 on:
   push:
-    branches: [main, master]
   workflow_dispatch:
-
-permissions:
-  contents: read
 
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
-
     steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
-          node-version: 20
-
-      - name: Set up Java 17
-        uses: actions/setup-java@v4
+          node-version: 22
+      - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 17
+          java-version: 21
 
-      - name: Unzip the project
+      - name: Unzip the game
         run: |
-          test -f goodminton.zip || { echo "goodminton.zip must be in the repository root"; exit 1; }
-          rm -rf app
-          mkdir app
-          unzip -q goodminton.zip -d app
-          test -f app/package.json || { echo "package.json not found at the top level of the zip"; exit 1; }
-          test -f app/www/index.html || { echo "www/index.html not found in the zip"; exit 1; }
-          test -f app/android-overrides/MainActivity.java || { echo "MainActivity.java not found in the zip"; exit 1; }
-          ls -R app | head -50
+          mkdir -p app/www
+          unzip -o goodminton.zip -d app/www
+          test -f app/www/index.html
 
-      - name: Install dependencies
-        working-directory: app
-        run: npm install --no-audit --no-fund
-
-      - name: Bundle three.js and PeerJS into the app
+      - name: Create Android project
         working-directory: app
         run: |
-          cp node_modules/three/build/three.min.js www/three.min.js
-          cp node_modules/peerjs/dist/peerjs.min.js www/peerjs.min.js
-          sed -i 's#https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js#three.min.js#' www/index.html
-          sed -i 's#https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js#peerjs.min.js#' www/index.html
-          grep -q 'src="three.min.js"' www/index.html
-          grep -q 'src="peerjs.min.js"' www/index.html
-
-      - name: Create the Android project
-        working-directory: app
-        run: |
+          npm init -y
+          npm install @capacitor/core@7 @capacitor/android@7
+          npm install -D @capacitor/cli@7
+          cat > capacitor.config.json <<'JSON'
+          { "appId": "com.goodminton.game", "appName": "Good Minton", "webDir": "www" }
+          JSON
           npx cap add android
-          dir=android/app/src/main/java/com/goodminton/app
-          test -d "$dir" || { echo "Expected $dir to exist"; exit 1; }
-          cp android-overrides/MainActivity.java "$dir/MainActivity.java"
-          npx cap sync android
 
-      - name: Accept Android SDK licenses
-        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
-
-      - name: Build the APK
-        working-directory: app/android
+      - name: Set app icon
+        working-directory: app
         run: |
-          chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon --stacktrace
+          command -v convert || (sudo apt-get update && sudo apt-get install -y imagemagick)
+          RES=android/app/src/main/res
+          for d in mdpi:48:108 hdpi:72:162 xhdpi:96:216 xxhdpi:144:324 xxxhdpi:192:432; do
+            IFS=: read name size fg <<< "$d"
+            dir=$RES/mipmap-$name
+            convert www/icon-1024.png -resize ${size}x${size} $dir/ic_launcher.png
+            cp $dir/ic_launcher.png $dir/ic_launcher_round.png
+            inner=$((fg * 75 / 100))
+            convert www/icon-1024.png -resize ${inner}x${inner} -background white -gravity center -extent ${fg}x${fg} $dir/ic_launcher_foreground.png
+          done
 
-      - name: Rename the APK
-        run: cp app/android/app/build/outputs/apk/debug/app-debug.apk Goodminton.apk
+      - name: Build APK
+        working-directory: app/android
+        run: ./gradlew assembleDebug
 
-      - name: Upload the APK
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         with:
-          name: Goodminton-apk
-          path: Goodminton.apk
-          if-no-files-found: error 
+          name: goodminton-apk
+          path: app/android/app/build/outputs/apk/debug/app-debug.apk 
