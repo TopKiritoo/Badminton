@@ -89,6 +89,12 @@ jobs:
           }
           JAVA
 
+      - name: Allow vibration
+        working-directory: app
+        run: |
+          sed -i 's#</manifest>#    <uses-permission android:name="android.permission.VIBRATE" />\n</manifest>#' android/app/src/main/AndroidManifest.xml
+          grep VIBRATE android/app/src/main/AndroidManifest.xml
+
       - name: Build APK
         working-directory: app/android
         run: ./gradlew assembleDebug
